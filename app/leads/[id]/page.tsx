@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { fetchLeads } from "@/lib/sheets";
+import { pickRelevantAlumni } from "@/lib/alumni";
 import IntentBadge from "@/components/IntentBadge";
 import AIInsightsPanel from "@/components/AIInsightsPanel";
+import AlumniPanel from "@/components/AlumniPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,8 @@ export default async function LeadDetailPage({ params }: Props) {
   if (!lead) {
     notFound();
   }
+
+  const matchedAlumni = pickRelevantAlumni(lead);
 
   return (
     <div className="min-h-screen bg-white">
@@ -35,7 +39,7 @@ export default async function LeadDetailPage({ params }: Props) {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-6 py-8">
+      <main className="max-w-7xl mx-auto px-6 py-8">
         {/* Back navigation */}
         <Link
           href="/"
@@ -53,7 +57,7 @@ export default async function LeadDetailPage({ params }: Props) {
           Back to Dashboard
         </Link>
 
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-9 gap-6">
           {/* Left column: Lead info */}
           <div className="lg:col-span-2 space-y-5">
             {/* Lead card header */}
@@ -216,9 +220,14 @@ export default async function LeadDetailPage({ params }: Props) {
             </div>
           </div>
 
-          {/* Right column: AI Insights */}
-          <div className="lg:col-span-3">
+          {/* Middle column: AI Insights */}
+          <div className="lg:col-span-4">
             <AIInsightsPanel lead={lead} />
+          </div>
+
+          {/* Right column: Matched Alumni */}
+          <div className="lg:col-span-3">
+            <AlumniPanel alumni={matchedAlumni} leadCompany={lead.currentCompany} />
           </div>
         </div>
       </main>
