@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const prompt = buildPrompt(lead);
+    const prompt = await buildPrompt(lead);
     const result = await model.generateContent(prompt);
     const rawText = result.response.text();
 

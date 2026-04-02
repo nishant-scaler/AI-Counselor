@@ -1,6 +1,6 @@
 import { Lead } from "@/types/lead";
 import { SCALER_CONTEXT } from "@/lib/scaler-context";
-import { pickRelevantAlumni, formatAlumniForPrompt } from "@/lib/alumni";
+import { pickRelevantAlumni, formatAlumniForPrompt, fetchAlumniDatabase } from "@/lib/alumni";
 
 // ============================================================================
 // PROGRAMS — Must match exactly what's in lib/scaler-context.ts
@@ -45,9 +45,10 @@ export const MODEL_CONFIG = {
 //
 // The AI must return a JSON object matching the AIInsights type in types/lead.ts
 // ============================================================================
-export function buildPrompt(lead: Lead): string {
+export async function buildPrompt(lead: Lead): Promise<string> {
   const programList = PROGRAMS.map((p) => `- ${p}`).join("\n");
-  const matchedAlumni = pickRelevantAlumni(lead);
+  const alumniDatabase = await fetchAlumniDatabase();
+  const matchedAlumni = pickRelevantAlumni(lead, alumniDatabase);
   const alumniSection = formatAlumniForPrompt(matchedAlumni);
 
   return `You are an expert Scaler Academy sales counsellor. Your job is to craft a highly personalized, conversion-focused pitch for the lead below using your deep knowledge of Scaler's programs, placement outcomes, and student success stories.

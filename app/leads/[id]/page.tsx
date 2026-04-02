@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { fetchLeads } from "@/lib/sheets";
-import { pickRelevantAlumni } from "@/lib/alumni";
 import IntentBadge from "@/components/IntentBadge";
 import AIInsightsPanel from "@/components/AIInsightsPanel";
 import AlumniPanel from "@/components/AlumniPanel";
@@ -21,13 +20,11 @@ export default async function LeadDetailPage({ params }: Props) {
     notFound();
   }
 
-  const matchedAlumni = pickRelevantAlumni(lead);
-
   return (
     <div className="min-h-screen bg-white">
       {/* Header */}
       <header className="border-b border-neutral-100 sticky top-0 bg-white z-10">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center gap-3">
+        <div className="max-w-screen-2xl mx-auto px-8 py-4 flex items-center gap-3">
           <div className="w-8 h-8 bg-neutral-900 rounded flex items-center justify-center flex-shrink-0">
             <span className="font-khand font-bold text-white text-xs leading-none">
               AC
@@ -39,7 +36,7 @@ export default async function LeadDetailPage({ params }: Props) {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 py-8">
+      <main className="max-w-screen-2xl mx-auto px-8 py-8">
         {/* Back navigation */}
         <Link
           href="/"
@@ -57,9 +54,9 @@ export default async function LeadDetailPage({ params }: Props) {
           Back to Dashboard
         </Link>
 
-        <div className="grid grid-cols-1 lg:grid-cols-9 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left column: Lead info */}
-          <div className="lg:col-span-2 space-y-5">
+          <div className="lg:col-span-3 space-y-5">
             {/* Lead card header */}
             <div className="border border-neutral-200 rounded-xl p-6">
               <div className="flex items-start gap-4 mb-5">
@@ -221,13 +218,13 @@ export default async function LeadDetailPage({ params }: Props) {
           </div>
 
           {/* Middle column: AI Insights */}
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-6">
             <AIInsightsPanel lead={lead} />
           </div>
 
           {/* Right column: Matched Alumni */}
           <div className="lg:col-span-3">
-            <AlumniPanel alumni={matchedAlumni} leadCompany={lead.currentCompany} />
+            <AlumniPanel lead={lead} />
           </div>
         </div>
       </main>

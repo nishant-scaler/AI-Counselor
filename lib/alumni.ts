@@ -1,17 +1,15 @@
 import { Lead } from "@/types/lead";
+import { google } from "googleapis";
 
 // ============================================================================
 // SCALER ALUMNI DATABASE
 // ============================================================================
-// Source: https://www.scaler.com/review/
+// Primary source: "Alumni" tab in the Google Sheet (populated by scraper).
+// Fallback:       ALUMNI_DATABASE below (used when sheet tab is empty).
 //
-// Each entry captures:
-//   - previousCompany / companyType: used for matching leads from similar orgs
-//   - yoeAtJoining: years of experience when they joined Scaler
-//   - program: which Scaler program they took
-//   - outcome: what happened after (role, company, salary)
-//   - sourceUrl: link to the review / success story on scaler.com
-//   - videoUrl (optional): YouTube video link if available
+// To populate the sheet, run:
+//   node scripts/scrape-alumni.mjs
+//   node scripts/push-alumni-to-sheets.mjs
 //
 // HOW MATCHING WORKS (see pickRelevantAlumni below):
 //   1. Exact company name match (highest priority)
@@ -19,6 +17,129 @@ import { Lead } from "@/types/lead";
 //   3. Closest YOE bracket
 //   4. Same program recommendation
 // ============================================================================
+
+// ── Google Sheets reader ────────────────────────────────────────────────────
+
+const ALUMNI_SHEET_TAB = "Alumni";
+
+// Column names written by push-alumni-to-sheets.mjs (order-independent)
+function colIdx(headers: string[], name: string): number {
+  return headers.findIndex(
+    (h) => h.trim().toLowerCase() === name.toLowerCase()
+  );
+}
+
+function sheetRowToAlumni(headers: string[], row: string[]): Alumni | null {
+  const get = (col: string) => row[colIdx(headers, col)]?.trim() || "";
+
+  const name = get("Name");
+  if (!name) return null;
+
+  const prevCompany = get("Previous Company");
+  const companyTypeRaw = get("Previous Company Type").toLowerCase();
+
+  // Map Scaler's company type descriptions to our CompanyType enum
+  let companyType: CompanyType = "unknown";
+  if (companyTypeRaw.includes("service") || SERVICE_COMPANIES.some((s) => prevCompany.toLowerCase().includes(s))) {
+    companyType = "service";
+  } else if (companyTypeRaw.includes("established")) {
+    companyType = "mid-product";
+  } else if (companyTypeRaw.includes("startup") || companyTypeRaw.includes("high growth")) {
+    companyType = "startup";
+  } else if (companyTypeRaw.includes("top") || companyTypeRaw.includes("tier 1")) {
+    companyType = "top-product";
+  } else if (companyTypeRaw.includes("non") || companyTypeRaw.includes("fresher") || companyTypeRaw.includes("student")) {
+    companyType = "non-tech";
+  } else {
+    companyType = detectCompanyType(prevCompany);
+  }
+
+  // Parse YOE: "2-5 years" or "3" or ""
+  const yoeRaw = get("YOE") || "0";
+  const yoeMatch = yoeRaw.match(/\d+/);
+  const yoeAtJoining = yoeMatch ? parseInt(yoeMatch[0]) : 0;
+
+  // Parse salary hike to reconstruct program guess if missing
+  const program = get("Program") || "";
+
+  const salaryHikePct = get("Salary Hike %");
+
+  return {
+    name,
+    previousRole: get("Previous Role") || "Software Engineer",
+    previousCompany: prevCompany,
+    companyType,
+    yoeAtJoining,
+    program: normalizeProgram(program),
+    newRole: get("Current Role") || "",
+    newCompany: get("Current Company") || "",
+    newSalary: undefined,
+    previousSalary: undefined,
+    location: get("Location") || undefined,
+    quote: get("Quote") || (salaryHikePct ? `${salaryHikePct} salary hike after Scaler` : undefined),
+    sourceUrl: get("Scaler Profile URL") || get("LinkedIn URL") || "https://www.scaler.com/review/",
+    videoUrl: get("Video URL") || undefined,
+  };
+}
+
+function normalizeProgram(raw: string): string {
+  const r = raw.toLowerCase();
+  if (r.includes("data science") || r.includes("dsml")) return "Scaler Data Science & Machine Learning (DSML)";
+  if (r.includes("aiml") || r.includes("artificial intelligence") || r.includes("machine learning")) return "Scaler AIML (Artificial Intelligence & Machine Learning)";
+  if (r.includes("devops") || r.includes("cloud")) return "Scaler DevOps (Cloud & DevOps Engineering)";
+  return "Scaler Academy (Software Engineering)";
+}
+
+/**
+ * Fetches the alumni database from the Google Sheet "Alumni" tab.
+ * Falls back to the hardcoded ALUMNI_DATABASE if the tab is empty or
+ * credentials are not configured.
+ */
+export async function fetchAlumniDatabase(): Promise<Alumni[]> {
+  const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
+  const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+  const privateKeyRaw = process.env.GOOGLE_PRIVATE_KEY;
+
+  if (!spreadsheetId || !clientEmail || !privateKeyRaw) {
+    return ALUMNI_DATABASE;
+  }
+
+  try {
+    const auth = new google.auth.GoogleAuth({
+      credentials: {
+        client_email: clientEmail,
+        private_key: privateKeyRaw.replace(/\\n/g, "\n"),
+      },
+      scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+    });
+
+    const sheets = google.sheets({ version: "v4", auth });
+    const response = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `'${ALUMNI_SHEET_TAB}'!A1:M`,
+    });
+
+    const rows = response.data.values || [];
+    if (rows.length < 2) {
+      console.log("[alumni] Sheet tab empty — using fallback database");
+      return ALUMNI_DATABASE;
+    }
+
+    const headers = rows[0] as string[];
+    const dataRows = rows.slice(1) as string[][];
+
+    const alumni: Alumni[] = dataRows
+      .map((row) => sheetRowToAlumni(headers, row))
+      .filter((a): a is Alumni => a !== null);
+
+    console.log(`[alumni] Loaded ${alumni.length} alumni from Google Sheet`);
+    return alumni.length > 0 ? alumni : ALUMNI_DATABASE;
+  } catch (err) {
+    // Sheet tab doesn't exist yet (scraper not run) — use fallback silently
+    console.log("[alumni] Could not load from sheet, using fallback:", (err as Error).message);
+    return ALUMNI_DATABASE;
+  }
+}
 
 export type CompanyType =
   | "service"       // Infosys, TCS, Wipro, Cognizant, Accenture, Capgemini, HCL, Tech Mahindra
@@ -39,6 +160,7 @@ export interface Alumni {
   newRole: string;
   newCompany: string;
   newSalary?: string;             // e.g. "₹28 LPA"
+  location?: string;              // city from Scaler profile
   quote?: string;                 // short testimonial quote
   sourceUrl: string;              // scaler.com review or success story
   videoUrl?: string;              // YouTube link (if available)
@@ -244,7 +366,9 @@ export const ALUMNI_DATABASE: Alumni[] = [
 
 // ============================================================================
 // ALUMNI MATCHING ENGINE
-// Returns the 2 most relevant alumni for a given lead, ranked by specificity.
+// Hard filters: alumni's landed role domain MUST match lead's career goal domain,
+// and YOE must be within ±2 years. Returns [] if nothing qualifies.
+// Soft scoring (city, company, company type, video) ranks those that do qualify.
 // ============================================================================
 
 const SERVICE_COMPANIES = [
@@ -260,89 +384,110 @@ function detectCompanyType(company: string): CompanyType {
 }
 
 function yoeNumber(yoe: string | undefined): number {
-  if (!yoe) return 3; // default assumption
+  if (!yoe) return 3;
   const match = yoe.match(/\d+/);
   return match ? parseInt(match[0]) : 3;
 }
 
+/**
+ * Classifies any role/goal text into a canonical domain bucket.
+ * Used to strictly match what role the lead wants vs what role the alumni landed.
+ */
+function classifyRoleDomain(text: string): "data" | "devops" | "product" | "software" | "other" {
+  const t = text.toLowerCase();
+  // Data first — must run before software so "data engineer" doesn't fall through
+  if (/data scien|data analyst|data engineer|machine learning|\bml engineer|\bai engineer|\bdsml\b|\bnlp\b|deep learning|business analyst|business intelligence|\bbi\b/.test(t)) return "data";
+  if (/devops|\bsre\b|cloud engineer|platform engineer|infrastructure engineer|site reliability/.test(t)) return "devops";
+  if (/product manager|product management|\bpm\b/.test(t)) return "product";
+  // "engineer" (no trailing \b) matches "engineer", "engineering", "engineers"
+  // "developer" / "programmer" kept with \b so "develop" (a verb) doesn't trigger
+  if (/software engineer|software developer|\bsde|\bswe|backend|frontend|full.?stack|\bdeveloper\b|\bprogrammer\b|engineer/.test(t)) return "software";
+  return "other";
+}
+
+/**
+ * Hard filters: both must pass or the alumni is excluded entirely.
+ * 1. Lead's career goal domain must match the alumni's landed role domain.
+ * 2. YOE at joining must be within ±2 of the lead's current YOE.
+ */
+function passesHardFilters(alumni: Alumni, lead: Lead): boolean {
+  // Role domain hard filter
+  const goalText = lead.careerGoal || lead.designation || "";
+  const leadDomain = classifyRoleDomain(goalText);
+  const alumniDomain = classifyRoleDomain(alumni.newRole);
+
+  // If lead's domain is known, require alumni domain to match exactly.
+  // Unclassifiable alumni ("other") are also rejected when the lead has a clear goal.
+  if (leadDomain !== "other" && leadDomain !== alumniDomain) {
+    return false;
+  }
+
+  // YOE hard filter: ±2 years
+  const leadYoe = yoeNumber(lead.yoe);
+  const yoeDiff = Math.abs(alumni.yoeAtJoining - leadYoe);
+  if (yoeDiff > 2) return false;
+
+  return true;
+}
+
+/**
+ * Soft scoring — only called for alumni that already passed hard filters.
+ * Ranks by company match, city, then video as tiebreaker.
+ */
 function scoreAlumni(alumni: Alumni, lead: Lead): number {
   let score = 0;
 
-  // 1. Exact company name match (strongest signal)
+  // 1. Exact company name match
   if (
     lead.currentCompany &&
     alumni.previousCompany.toLowerCase().includes(lead.currentCompany.toLowerCase())
   ) {
-    score += 100;
+    score += 60;
   }
 
-  // 2. Company type match
-  const leadCompanyType = lead.currentCompany
-    ? detectCompanyType(lead.currentCompany)
-    : "unknown";
+  // 2. Same company type
+  const leadCompanyType = lead.currentCompany ? detectCompanyType(lead.currentCompany) : "unknown";
   if (leadCompanyType !== "unknown" && alumni.companyType === leadCompanyType) {
+    score += 30;
+  }
+
+  // 3. City exact match
+  const leadCity = (lead.city || "").toLowerCase().replace(/,.*/, "").trim(); // "kochi, india" → "kochi"
+  const alumniCity = (alumni.location || "").toLowerCase();
+  if (leadCity && alumniCity && alumniCity.includes(leadCity)) {
     score += 40;
   }
 
-  // 3. Non-CS background match
-  const background = (lead.background || "").toLowerCase();
-  if (
-    alumni.companyType === "non-tech" &&
-    (background.includes("mechanical") ||
-      background.includes("civil") ||
-      background.includes("electrical") ||
-      background.includes("non-cs") ||
-      background.includes("non cs") ||
-      background.includes("commerce") ||
-      background.includes("arts"))
-  ) {
-    score += 50;
-  }
-
-  // 4. YOE proximity (closer = better)
+  // 4. Tighter YOE proximity within the ±2 window
   const leadYoe = yoeNumber(lead.yoe);
   const yoeDiff = Math.abs(alumni.yoeAtJoining - leadYoe);
-  if (yoeDiff === 0) score += 30;
-  else if (yoeDiff <= 1) score += 20;
-  else if (yoeDiff <= 2) score += 10;
+  if (yoeDiff === 0) score += 20;
+  else if (yoeDiff <= 1) score += 10;
 
-  // 5. Skills / career goal alignment with program
-  const goal = (lead.careerGoal || "").toLowerCase();
-  const skills = (lead.skills || "").toLowerCase();
-  const programLower = alumni.program.toLowerCase();
-
-  if (
-    (programLower.includes("aiml") || programLower.includes("dsml")) &&
-    (goal.includes("ai") || goal.includes("ml") || goal.includes("data") ||
-      skills.includes("python") || skills.includes("machine learning"))
-  ) {
-    score += 25;
-  }
-  if (
-    programLower.includes("devops") &&
-    (goal.includes("devops") || goal.includes("cloud") || goal.includes("sre") ||
-      skills.includes("docker") || skills.includes("kubernetes") || skills.includes("aws"))
-  ) {
-    score += 25;
-  }
-
-  // 6. Bonus for having a video (more persuasive)
-  if (alumni.videoUrl) score += 5;
+  // 5. Video as tiebreaker
+  if (alumni.videoUrl) score += 15;
 
   return score;
 }
 
-export function pickRelevantAlumni(lead: Lead): Alumni[] {
-  const scored = ALUMNI_DATABASE.map((a) => ({
-    alumni: a,
-    score: scoreAlumni(a, lead),
-  }));
-
+export function pickRelevantAlumni(lead: Lead, database?: Alumni[]): Alumni[] {
+  const db = database ?? ALUMNI_DATABASE;
+  const qualified = db.filter((a) => passesHardFilters(a, lead));
+  const scored = qualified.map((a) => ({ alumni: a, score: scoreAlumni(a, lead) }));
   scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 3).map((s) => s.alumni);
+}
 
-  // Return top 2, ensuring they're from different programs if possible
-  const top = scored.slice(0, 2).map((s) => s.alumni);
-  return top;
+/**
+ * Returns up to N alumni that pass hard filters, ranked by soft score.
+ * Used as input for the Gemini-powered recommendation API.
+ * Returns fewer than N (or 0) if not enough qualify — never pads with poor matches.
+ */
+export function pickTopCandidates(lead: Lead, database: Alumni[], count = 20): Alumni[] {
+  const qualified = database.filter((a) => passesHardFilters(a, lead));
+  const scored = qualified.map((a) => ({ alumni: a, score: scoreAlumni(a, lead) }));
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, count).map((s) => s.alumni);
 }
 
 // ============================================================================
