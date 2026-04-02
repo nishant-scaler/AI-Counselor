@@ -1,5 +1,6 @@
 import { Lead } from "@/types/lead";
 import { SCALER_CONTEXT } from "@/lib/scaler-context";
+import { pickRelevantAlumni, formatAlumniForPrompt } from "@/lib/alumni";
 
 // ============================================================================
 // PROGRAMS — Must match exactly what's in lib/scaler-context.ts
@@ -46,11 +47,17 @@ export const MODEL_CONFIG = {
 // ============================================================================
 export function buildPrompt(lead: Lead): string {
   const programList = PROGRAMS.map((p) => `- ${p}`).join("\n");
+  const matchedAlumni = pickRelevantAlumni(lead);
+  const alumniSection = formatAlumniForPrompt(matchedAlumni);
 
   return `You are an expert Scaler Academy sales counsellor. Your job is to craft a highly personalized, conversion-focused pitch for the lead below using your deep knowledge of Scaler's programs, placement outcomes, and student success stories.
 
 ---
 ${SCALER_CONTEXT}
+---
+
+## MATCHED ALUMNI (most relevant to this lead — use these for social proof)
+${alumniSection}
 ---
 
 LEAD PROFILE:
@@ -118,7 +125,7 @@ Return a valid JSON object with exactly this structure:
     "Hook: Acknowledge their role, company type (service vs product), and salary. Make them feel seen in one sentence.",
     "Ceiling: Name the exact career ceiling they'll hit staying on their current path — be specific to their YOE and designation.",
     "Fit + Schedule: Why this program solves their gap. Mention 3 days/week classes (Mon-Wed-Fri or Tue-Thu-Sat, 7–10 AM or 9 PM–12 AM batch).",
-    "Proof + ROI: Cite the most relevant student story (include source link). Calculate their expected post-Scaler salary in ₹ from their current figure."
+    "Proof + ROI: Cite the single most relevant alumni from the MATCHED ALUMNI section above (include the source link and video link if available). Calculate their expected post-Scaler salary in ₹ from their current figure."
   ],
   "objections": [
     {
@@ -131,7 +138,7 @@ Return a valid JSON object with exactly this structure:
     },
     {
       "objection": "Third objection derived from intent level (${lead.intentCategory}) or background — sounds like a real sentence they'd say",
-      "counter": "Counter using a relevant student story with source link and/or program-specific feature that removes this hesitation"
+      "counter": "Counter using a MATCHED ALUMNI story (with source/video link) and/or a program-specific feature that removes this hesitation"
     }
   ]
 }
