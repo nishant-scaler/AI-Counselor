@@ -47,10 +47,11 @@ ${candidateLines}
 
 TASK: Pick the ${pick} most persuasive alumni to show this lead.
 Priority order (strict):
-1. Same company as the lead (strongest proof they understand the lead's exact situation)
-2. Same city as the lead
-3. Same company type (e.g. both from a service company like TCS/Wipro/Infosys)
-4. Prefer "Video: YES" as tiebreaker between otherwise equal candidates
+1. Same previous background as lead's current situation — if the lead is transitioning FROM a role (e.g., QA, testing, non-tech, data analyst), prefer alumni who ALSO came FROM that same role type. This is the strongest "I was exactly like you" proof.
+2. Same company as the lead (proves they understand the lead's exact company culture)
+3. Same city as the lead
+4. Same company type (e.g. both from a service company like TCS/Wipro/Infosys)
+5. Prefer "Video: YES" as tiebreaker between otherwise equal candidates
 
 Return ONLY a JSON array of exactly ${pick} names from the list above. Example: ["Name A", "Name B"]`;
 

@@ -116,7 +116,7 @@ export async function fetchAlumniDatabase(): Promise<Alumni[]> {
     const sheets = google.sheets({ version: "v4", auth });
     const response = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `'${ALUMNI_SHEET_TAB}'!A1:M`,
+      range: `'${ALUMNI_SHEET_TAB}'!A1:Z`,
     });
 
     const rows = response.data.values || [];
@@ -401,7 +401,8 @@ function classifyRoleDomain(text: string): "data" | "devops" | "product" | "soft
   if (/product manager|product management|\bpm\b/.test(t)) return "product";
   // "engineer" (no trailing \b) matches "engineer", "engineering", "engineers"
   // "developer" / "programmer" kept with \b so "develop" (a verb) doesn't trigger
-  if (/software engineer|software developer|\bsde|\bswe|backend|frontend|full.?stack|\bdeveloper\b|\bprogrammer\b|engineer/.test(t)) return "software";
+  // \bdevelop catches "developer", "development role", "develop" etc.
+  if (/software engineer|software developer|\bsde|\bswe|backend|frontend|full.?stack|\bdeveloper\b|\bprogrammer\b|\bdevelop|engineer/.test(t)) return "software";
   return "other";
 }
 
@@ -458,13 +459,35 @@ function scoreAlumni(alumni: Alumni, lead: Lead): number {
     score += 40;
   }
 
-  // 4. Tighter YOE proximity within the ±2 window
+  // 4. Same previous role background (alumni came from same background as lead)
+  // This is highly persuasive: "I was also a QA engineer / service-company dev / etc."
+  const prevRole = (alumni.previousRole || "").toLowerCase();
+  const goalContext = ((lead.careerGoal || "") + " " + (lead.designation || "")).toLowerCase();
+  const prevCompany = (alumni.previousCompany || "").toLowerCase();
+  // QA background match — only if alumni LANDED in software (successful transition)
+  if (/\bqa\b|quality assurance|testing|test engineer/.test(goalContext) &&
+      /\bqa\b|quality assurance|testing|test engineer/.test(prevRole) &&
+      classifyRoleDomain(alumni.newRole) === "software") {
+    score += 80;
+  }
+  // Non-tech / fresher background
+  if (/non.?tech|non.?cs|fresher|career change/.test(goalContext) &&
+      /non.?tech|fresher|student/.test(prevRole)) {
+    score += 40;
+  }
+  // Service company background (generic)
+  if (/service|tcs|wipro|infosys|cognizant|accenture|capgemini|hcl|tech mahindra/.test(goalContext) &&
+      /tcs|wipro|infosys|cognizant|accenture|capgemini|hcl|tech mahindra/.test(prevCompany)) {
+    score += 20;
+  }
+
+  // 5. Tighter YOE proximity within the ±2 window
   const leadYoe = yoeNumber(lead.yoe);
   const yoeDiff = Math.abs(alumni.yoeAtJoining - leadYoe);
   if (yoeDiff === 0) score += 20;
   else if (yoeDiff <= 1) score += 10;
 
-  // 5. Video as tiebreaker
+  // 6. Video as tiebreaker
   if (alumni.videoUrl) score += 15;
 
   return score;
